@@ -3,6 +3,8 @@ import os
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+from streamlit_folium import st_folium
+import folium
 
 # --- PAGE CONFIGURATION ---
 st.set_page_config(page_title="RegLab Tool Starter", layout="wide")
@@ -81,13 +83,31 @@ with st.sidebar:
 
     st.info("💡 **Pro-tip:** Use `st.sidebar` to keep controls organized.")
 
-# 4. MAIN CONTENT - DATA LOADING
-if uploaded_file is not None:
-    # Determine file type and load accordingly
-    if uploaded_file.name.endswith(".csv"):
-        df = pd.read_csv(uploaded_file)
+# 4. MAIN CONTENT - DATA LOADING (allow using bundled example)
+example_df = None
+show_example = st.checkbox("Show Example Data")
+if show_example:
+    example_path = "sample_data/example.csv"
+    if os.path.exists(example_path):
+        try:
+            example_df = pd.read_csv(example_path)
+        except Exception:
+            st.error("Failed to read example data file.")
+            example_df = None
     else:
-        df = pd.read_json(uploaded_file)
+        st.error("Example file not found.")
+
+# 4. MAIN CONTENT - DATA LOADING
+if uploaded_file is not None or example_df is not None:
+    # Determine file type and load accordingly
+    # prefer uploaded file; otherwise use the example_df
+    if uploaded_file is not None:
+        if uploaded_file.name.endswith(".csv"):
+            df = pd.read_csv(uploaded_file)
+        else:
+            df = pd.read_json(uploaded_file)
+    else:
+        df = example_df
 
     st.subheader("Data Overview")
 
@@ -143,8 +163,36 @@ if uploaded_file is not None:
 
     with tab2:
         if "Latitude" in df.columns and "Longitude" in df.columns:
-            # 8. MAP (Command: st.map)
-            st.map(filtered_df, latitude="Latitude", longitude="Longitude")
+            # 8. INTERACTIVE MAP using folium + streamlit-folium
+            # Center map on filtered data mean location
+            if not filtered_df.empty:
+                center = [filtered_df["Latitude"].mean(), filtered_df["Longitude"].mean()]
+            else:
+                center = [df["Latitude"].mean(), df["Longitude"].mean()]
+
+            m = folium.Map(location=center, zoom_start=6)
+
+            # Add markers with simple popups from common columns
+            for i, row in filtered_df.iterrows():
+                try:
+                    lat = float(row["Latitude"])
+                    lon = float(row["Longitude"])
+                except Exception:
+                    # skip rows with invalid coordinates
+                    continue
+
+                popup_items = []
+                if "Category" in filtered_df.columns:
+                    popup_items.append(f"Category: {row.get('Category')}")
+                if "Value" in filtered_df.columns:
+                    popup_items.append(f"Value: {row.get('Value')}")
+                popup_items.append(f"Index: {i}")
+                popup_html = "<br>".join(popup_items)
+
+                folium.Marker([lat, lon], popup=popup_html).add_to(m)
+
+            # Render the folium map in Streamlit
+            st_folium(m, width=700, height=500)
         else:
             st.info(
                 "To see a map, ensure your data has 'Latitude' and 'Longitude' columns."
@@ -156,22 +204,11 @@ if uploaded_file is not None:
 
 else:
     st.info(
-        "Please upload a file to get started. You can find sample data in the `sample_data` folder."
+        "Please upload a file to get started, or check 'Show Example Data' to load the bundled example."
     )
 
     # Show example of how to load local data
-    if st.checkbox("Show Example Data"):
-        example_path = "sample_data/example.csv"
-        if os.path.exists(example_path):
-            df_example = pd.read_csv(example_path)
-            st.write("This is what `example.csv` looks like:")
-            st.dataframe(df_example.head())
-            # if "Latitude" in df_example.columns and "Longitude" in df_example.columns:
-            #     st.map(df_example, latitude="Latitude", longitude="Longitude")
-            # else:
-            #     st.warning("No 'Latitude' or 'Longitude' columns found for mapping.")
-        else:
-            st.error("Example file not found.")
+    # (Tip: check 'Show Example Data' above to load the bundled example CSV.)
 
 # --- FOOTER ---
 st.divider()
